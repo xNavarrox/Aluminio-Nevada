@@ -3,7 +3,6 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const app = $('#app');
 const dialog = $('#dialog');
 const tooltip = $('#context-tip');
-const storageKey = 'sistema-gestion-vidrios-fase1-limpia-v1';
 const pesos = new Intl.NumberFormat('es-MX', {style:'currency', currency:'MXN'});
 const numberFormat = new Intl.NumberFormat('es-MX', {maximumFractionDigits:6});
 const cash = cents => pesos.format((cents || 0) / 100);
@@ -68,17 +67,7 @@ function emptyState() {
     drawings:{cut:blankSketch(),design:blankSketch()}
   };
 }
-let persistent = true;
-function loadState() {
-  try {
-    const stored = localStorage.getItem(storageKey);
-    return stored ? validateBackup(JSON.parse(stored)) : emptyState();
-  } catch {
-    persistent = false;
-    return emptyState();
-  }
-}
-let data = loadState();
+let data = emptyState();
 let route = 'menu';
 let renderedRoute;
 const ui = {tabs:{}, filters:{}, selected:new Set(), cropLarge:false, cropMode:'cut', cropSection:'Medidas', cropCotas:'Todos', materialPreset:{}, noteEditing:-1};
@@ -91,20 +80,10 @@ function toast(message, fail = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
 }
-function persist() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(data));
-    persistent = true;
-  } catch {
-    persistent = false;
-  }
-  $('#storage-status').textContent = persistent ? 'Modo local' : 'Sesión en memoria';
-}
 function save(message, action, detail = '') {
   if (action) data.audit.unshift({time:new Date().toISOString(), action, detail});
-  persist();
   render();
-  if (message) toast(message + (persistent ? '' : ' Disponible durante esta sesión.'), !persistent);
+  if (message) toast(message);
 }
 function validateBackup(value) {
   const defaults = emptyState();
@@ -149,7 +128,7 @@ const actionHelp = {
   'alternate-cut':'Cambia la dirección del primer corte y recalcula el acomodo.',
   'sketch-save':'Guarda una revisión del croquis. Puedes volver a abrirla desde Croquis guardados.',
   'backup':'Descarga una copia de los registros, borradores y la biblioteca del prototipo.',
-  'restore':'Abre un respaldo JSON para reemplazar los datos locales después de confirmar.',
+  'restore':'Abre un respaldo JSON para reemplazar los datos de esta sesión después de confirmar.',
   'staff-detail':'Abre el expediente completo y sus contactos de emergencia.'
 };
 function tipAttrs(message) {
@@ -352,7 +331,7 @@ function home() {
     '<section class="home-areas" aria-labelledby="work-areas"><h2 id="work-areas">Áreas de trabajo</h2><div class="module-grid">' +
     modules.map(([icon,title,desc,label,link],i) => '<article class="card module"><span class="module-icon ' + icon +
       '" aria-hidden="true"></span><h3>' + E(title) + '</h3><p>' + E(desc) + '</p>' + button(label,'nav',link,i === 0 ? 'primary' : '') + '</article>').join('') +
-    '</div></section><footer class="home-foot"><span class="fine">El almacenamiento depende de este navegador.</span>' +
+    '</div></section><footer class="home-foot"><span class="fine">Al cerrar o recargar la página se reinicia la prueba.</span>' +
     button('Respaldos y cambios','nav','admin','link') + '</footer></main>';
 }
 const metric = (label,value,css='',detail='') => '<div class="card ' + css + '"><div class="metric-label">' + E(label) + '</div><strong class="metric-value">' + E(value) + '</strong>' + (detail ? '<div class="fine">' + E(detail) + '</div>' : '') + '</div>';
@@ -509,7 +488,7 @@ function notesPage() {
   const savedContact = byId(data.clients,draft.client);
   if (savedContact) contactOpts.unshift(savedContact);
   return pageHead('Documentos','Prepara una nota de trabajo o un presupuesto.',button('Consulta y cobros','nav','consulta')) +
-    '<div class="stack">' + panel('<div class="flow between"><h2>Preparar documento</h2><span class="fine">Borrador local' + (draft.origin ? ' · Copia de ' + noteFolio(byId(data.docs,draft.origin)) : '') + '</span></div>' +
+    '<div class="stack">' + panel('<div class="flow between"><h2>Preparar documento</h2><span class="fine">Borrador de la sesión' + (draft.origin ? ' · Copia de ' + noteFolio(byId(data.docs,draft.origin)) : '') + '</span></div>' +
     '<form id="note-meta">' + fields(field('Cliente','client',draft.client,{choices:placeholder('Selecciona un cliente',opts(contactOpts))}),field('Tipo de documento','type',draft.type,{choices:docTypes})) + '</form>') +
     '<div class="split">' + panel('<h2>' + (ui.noteEditing >= 0 ? 'Editar partida' : 'Cálculo de vidrio') + '</h2><form id="line-form" class="stack">' + fields(
       field('Trabajo','job',input.job,{choices:placeholder('Selecciona un trabajo',jobChoices(jobOpts)),required:true,wide:true}),
@@ -2164,7 +2143,6 @@ function applySketchPosition(form,announce = false) {
     const drawing = drawingSVG({...group,pieces},piece.id,true);
     const changed = ['side','reference','align','gap','offset','overlap','plane'].some(key => next[key] !== piece[key]);
     Object.assign(piece,next);
-    if (changed) persist();
     if (changed && next.side === 'Separado') configurePositionForm(form);
     $('[data-sketch-preview]',app).innerHTML = drawing;
     feedback.hidden = true;
@@ -2235,7 +2213,6 @@ function updateSketchText(form) {
   if (!piece) return;
   piece.name = clean(form.elements.name.value) || piece.name;
   piece.label = clean(form.elements.label.value).slice(0,100);
-  persist();
   const control = $('[data-action="piece-select"][data-arg="' + piece.id + '"]',app);
   if (control) control.textContent = 'V' + piece.id + ' · ' + piece.name;
   const preview = $('[data-sketch-preview]',app);
@@ -2643,7 +2620,6 @@ function staffDetail(id) {
   if (!row) return;
   row.history.unshift({date:dateISO(),action:'Consulta',reason:''});
   data.audit.unshift({time:new Date().toISOString(),action:'Consultar expediente',detail:staffFolio(row)});
-  persist();
   openDialog('Ficha · ' + staffFolio(row) + ' · ' + row.name,staffFields.map(([title,group]) => '<section class="card pad"><h3>' + E(title) + '</h3>' +
     kv(group.map(([key,label]) => [label,key === 'start' ? dateMX(row.start) : row[key] || 'No informado'])) + '</section>').join('') +
     actionsBar(button('Editar ficha','staff-edit',id),button('Historial de cambios','staff-history',id),button(row.active ? 'Dar de baja' : 'Reactivar','staff-toggle',id,row.active ? 'danger' : 'primary')));
@@ -2817,8 +2793,8 @@ function adminPage() {
     actionsBar(button(data.settings.logo ? 'Cambiar logotipo' : 'Cargar logotipo','logo'),
       ...(data.settings.logo ? [button('Quitar logotipo','remove-logo')] : []),'<button class="primary" type="submit">Guardar configuración</button>') + '</form>';
   else view = '<div class="cols2">' + panel('<h2>Respaldo general</h2><p>Descarga un archivo JSON con los registros, borradores y biblioteca de este prototipo.</p>' +
-    actionsBar(button('Crear respaldo general','backup','','primary'),button('Restaurar respaldo general','restore'))) + panel('<h2>Datos locales</h2>' +
-    '<p>Comprueba el almacenamiento del navegador o vacía esta prueba para volver a empezar.</p>' + actionsBar(button('Comprobar instalación','diagnose'),
+    actionsBar(button('Crear respaldo general','backup','','primary'),button('Restaurar respaldo general','restore'))) + panel('<h2>Datos de la sesión</h2>' +
+    '<p>Los registros se reinician al cerrar o recargar esta página.</p>' + actionsBar(button('Resumen de la sesión','diagnose'),
     button('Vaciar datos de prueba','clear-local','','danger'))) + '</div>';
   return pageHead('Respaldos y cambios','Gestiona los datos de prueba y la configuración de impresión.') + tabs(names) + view;
 }
@@ -2963,7 +2939,7 @@ const commands = {
     group.pieces.push(piece); doc.piece = piece.id; ui.cropSection = 'Vidrio';
     save();
   },
-  'piece-select':id => { cutPlacement = null; currentSketch().piece = Number(id); persist(); render(); },
+  'piece-select':id => { cutPlacement = null; currentSketch().piece = Number(id); render(); },
   'piece-remove':() => {
     cutPlacement = null;
     const doc = currentSketch(), group = currentGroup(), piece = currentPiece();
@@ -3028,18 +3004,17 @@ const commands = {
   backup:() => { download('Respaldo_vidrios_' + dateISO() + '.json',JSON.stringify(data,null,2)); toast('Respaldo preparado para descargar.'); },
   restore:() => chooseFile('.json,application/json',async file => {
     const candidate = validateBackup(JSON.parse(await file.text()));
-    confirmAction('Restaurar respaldo general','La restauración reemplazará los datos de este navegador con el contenido del respaldo.',() => {
+    confirmAction('Restaurar respaldo general','La restauración reemplazará los datos de esta sesión con el contenido del respaldo.',() => {
       data = candidate; ui.noteEditing = -1; ui.selected.clear();
       closeDialog(); save('Respaldo restaurado.','Restaurar respaldo',file.name);
     },'Restaurar respaldo');
   }),
   diagnose:() => {
-    persist();
-    openDialog('Comprobar instalación',kv([['Modo','Archivo HTML local'],['Almacenamiento',persistent ? 'Disponible' : 'Sesión en memoria'],
+    openDialog('Resumen de la sesión',kv([['Modo','Sesión temporal'],
       ['Registros comerciales',data.docs.length + ' documentos · ' + data.clients.length + ' clientes'],
       ['Materiales',data.materials.length + ' materiales · ' + data.movements.length + ' movimientos'],['Personal',data.staff.length + ' expedientes']]));
   },
-  'clear-local':() => confirmAction('Vaciar datos de prueba','Se borrarán todos los registros, borradores y archivos guardados en esta prueba.',() => {
+  'clear-local':() => confirmAction('Vaciar datos de prueba','Se borrarán los registros, borradores y archivos cargados en esta sesión.',() => {
     data = emptyState(); ui.noteEditing = -1; ui.selected.clear(); ui.filters = {}; ui.materialPreset = {};
     closeDialog(); save('Datos de prueba eliminados.');
   },'Vaciar datos de prueba'),
@@ -3078,7 +3053,7 @@ function stageLine(event) {
     loadRate(form.elements.rate,job?.price);
     form.elements.thickness.value = job?.thickness || '';
   }
-  keepLine(); persist(); refreshLine();
+  keepLine(); refreshLine();
 }
 document.addEventListener('click',event => {
   const rateButton = event.target.closest('[data-toggle-rate]');
@@ -3170,7 +3145,7 @@ app.addEventListener('change',event => {
     if (element.checked) ui.selected.add(id); else ui.selected.delete(id);
   }
   if (element.closest('[data-filters]')) updateFilter(element);
-  if (element.form?.id === 'note-meta') { Object.assign(data.draft,readForm(element.form)); persist(); }
+  if (element.form?.id === 'note-meta') Object.assign(data.draft,readForm(element.form));
   if (element.form?.id === 'line-form') stageLine(event);
   if (element.form?.id === 'movement-form') {
     keepMovement();
@@ -3182,7 +3157,7 @@ app.addEventListener('change',event => {
     const doc = currentSketch();
     doc.group = Number(element.value);
     doc.piece = currentGroup().pieces[0]?.id || 0;
-    persist(); render();
+    render();
   }
   if (element.id === 'sketch-dimensions') { ui.cropCotas = element.value; render(); }
   if (element.form?.id === 'sketch-position-form') applySketchPosition(element.form);
@@ -3210,5 +3185,4 @@ app.addEventListener('submit',event => {
     if (form.id === 'pdf-settings') { Object.assign(data.settings,readForm(form)); save('Configuración guardada.','Configurar impresión'); }
   } catch (error) { toast(error.message,true); }
 });
-$('#storage-status').textContent = persistent ? 'Modo local' : 'Sesión en memoria';
 render();
